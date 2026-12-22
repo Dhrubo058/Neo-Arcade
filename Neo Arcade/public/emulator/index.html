@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Potato Arcade</title>
+<style>
+html,body{margin:0;background:black;height:100%;overflow:hidden;font-family:sans-serif;}
+#game{width:100%;height:100%;}
+#loading{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+color:#0d59f2;font-weight:700;font-size:18px;text-transform:uppercase;letter-spacing:.1em;}
+</style>
+</head>
+<body>
+<div id="loading">Loading...</div>
+<div id="game"></div>
+<script>
+// ── Virtual Gamepad System (4 slots, created synchronously at boot) ───────
+(function() {
+  var MAX_PLAYERS = 4;
+  var BUTTON_COUNT = 17;
+  var virtualGamepads = [null, null, null, null];
+  var buttonStates = [];
+  for (var p = 0; p < MAX_PLAYERS; p++) buttonStates.push(new Array(BUTTON_COUNT).fill(false));
+
+  function makeButtons(states) {
+    return states.map(function(pressed) {
+      return { pressed: pressed, touched: pressed, value: pressed ? 1.0 : 0.0 };
+    });
+  }
+
+  function createGamepad(index) {
+    return {
+      id: 'Virtual NeoGeo Controller ' + (index + 1),
+      index: index,
+      connected: true,
+      timestamp: performance.now(),
+      mapping: 'standard',
+      axes: new Float32Array([0, 0, 0, 0]),
+      buttons: makeButtons(buttonStates[index])
+    };
+  }
+
+  // Create all 4 slots up front, synchronously, before the core boots.
+  // No timers, no staggering — every slot exists from frame 1, so RetroArch's
+  // first gamepad poll already sees a stable, fully-populated array.
+  // Idle slots (no player joined yet) simply never receive input; that's fine.
+  for (var i = 0; i < MAX_PLAYERS; i++) {
+    virtualGamepads[i] = createGamepad(i);
+  }
+
+  // Override getGamepads
+  var _orig = navigator.getGamepads ? navigator.getGamepads.bind(navigator) : function(){return [];};
+  navigator.getGamepads = function() {
+    var real = _orig() || [];
+    var result = [null, null, null, null];
+    for (var i = 0; i < MAX_PLAYERS; i++) {
+      if (virtualGamepads[i]) {
+        virtualGamepads[i].timestamp = performance.now();
+        virtualGamepads[i].buttons = makeButtons(buttonStates[i]);
+        result[i] = virtualGamepads[i];
+      } else if (real[i]) {
+        result[i] = real[i];
+      }
+    }
+    return result;
+  };
+
+  // Fire gamepadconnected for every slot in one synchronous pass, right now —
+  // before EJS_start()/the core even boots. This is what makes the mapping
+  // deterministic: nothing races to "create" a slot later, since every slot
+  // already exists by the time anything asks for it.
+  function announceAll() {
+    for (var i = 0; i < MAX_PLAYERS; i++) {
+      var ev = new Event('gamepadconnected', { bubbles: false });
+      Object.defineProperty(ev, 'gamepad', {
+        value: virtualGamepads[i], enumerable: true, writable: false
+      });
+      window.dispatchEvent(ev);
+    }
+    console.log('[VGP] All 4 virtual gamepad slots connected');
+  }
+  announceAll();
+
+  // Pure state mutation only — no creation logic in the hot input path.
+  window.addEventListener('message', function(event) {
+    if (!event.data || event.data.type !== 'VIRTUAL_GAMEPAD_UPDATE') return;
+
+    var pi = event.data.playerIndex;
+    var bi = event.data.buttonIndex;
+    var st = event.data.state;
+    if (pi == null || pi < 0 || pi >= MAX_PLAYERS) return;
+    if (bi == null || bi < 0 || bi >= BUTTON_COUNT) return;
+
+    buttonStates[pi][bi] = (st === 'down');
+  });
+
+  console.log('[VGP] Virtual gamepad system ready — 4 slots pre-connected');
+})();
+
+// ── Default Controls (auto-bind all 4 players, no manual "Set" needed) ────
+// EJS_defaultControls is keyed by player (0=P1 .. 3=P4). Each player gets the
+// SAME button-name mapping, because each player already has their OWN virtual
+// gamepad object at a distinct index (created above) — EmulatorJS tells them
+// apart by device index, not by needing different key/button names per player.
+// 'value'  = keyboard fallback (kept identical to P1's existing keyboard map
+//            so a keyboard testing session still works the same way).
+// 'value2' = the gamepad button name our virtual controller reports.
+(function() {
+  var perPlayerMap = {
+    0: { value: 'x',         value2: 'BUTTON_2' },              // B
+    1: { value: 's',         value2: 'BUTTON_4' },              // Y
+    2: { value: 'v',         value2: 'SELECT' },                // Insert Coin
+    3: { value: 'enter',     value2: 'START' },                 // Start
+    4: { value: 'up arrow',  value2: 'DPAD_UP' },
+    5: { value: 'down arrow',value2: 'DPAD_DOWN' },
+    6: { value: 'left arrow',value2: 'DPAD_LEFT' },
+    7: { value: 'right arrow',value2:'DPAD_RIGHT' },
+    8: { value: 'z',         value2: 'BUTTON_1' },              // A
+    9: { value: 'a',         value2: 'BUTTON_3' },              // X
+    10:{ value: 'q',         value2: 'LEFT_TOP_SHOULDER' },     // L
+    11:{ value: 'e',         value2: 'RIGHT_TOP_SHOULDER' },    // R
+    12:{ value: 'tab',       value2: 'LEFT_BOTTOM_SHOULDER' },  // L2
+    13:{ value: 'r',         value2: 'RIGHT_BOTTOM_SHOULDER' }, // R2
+  };
+  var defaultControls = {};
+  for (var pIdx = 0; pIdx < 4; pIdx++) {
+    var playerMap = {};
+    for (var btn in perPlayerMap) {
+      // Only Player 1 gets a keyboard fallback — giving every player the same
+      // keyboard key would make them all fire together on a real keyboard.
+      // Every player gets their own gamepad button mapping (value2), since
+      // each player already has a separate virtual gamepad device/index.
+      playerMap[btn] = {
+        value: pIdx === 0 ? perPlayerMap[btn].value : '',
+        value2: perPlayerMap[btn].value2
+      };
+    }
+    defaultControls[pIdx] = playerMap;
+  }
+  window.EJS_defaultControls = defaultControls;
+})();
+
+// ── EmulatorJS Config ─────────────────────────────────────────────────────
+var rom = new URLSearchParams(location.search).get('rom');
+// Defense in depth: normalize any stray backslashes (e.g. old Windows-generated
+// links, or any future caller that forgets to encode) to forward slashes.
+if (rom) rom = rom.replace(/\\/g, '/');
+var isNeogeo = rom && rom.startsWith('neogeo/');
+
+window.EJS_player        = '#game';
+window.EJS_pathtodata    = 'https://cdn.emulatorjs.org/stable/data/';
+window.EJS_startOnLoaded = true;
+window.EJS_color         = '#0d59f2';
+window.EJS_gameName      = rom ? rom.split('/').pop().replace('.zip','') : 'Unknown';
+window.EJS_core          = isNeogeo ? 'fbneo' : 'mame2003_plus';
+window.EJS_gameUrl       = '/roms/' + (rom || '').split('/').map(encodeURIComponent).join('/');
+if (isNeogeo) window.EJS_arcade = true;
+
+window.EJS_onGameStart = function() {
+  var el = document.getElementById('loading');
+  if (el) el.style.display = 'none';
+};
+
+var s = document.createElement('script');
+s.src = 'https://cdn.emulatorjs.org/stable/data/loader.js';
+document.body.appendChild(s);
+</script>
+</body>
+</html>
