@@ -36,10 +36,10 @@
 
 ```mermaid
 flowchart LR
-    P[📱 Phone controllers<br/>up to 4] -- WebRTC data channel --> H[🖥️ Host screen]
-    P -. Socket.IO fallback .-> S[⚙️ Node server]
+    P["📱 Phone controllers<br/>up to 4"] -->|"WebRTC data channel"| H["🖥️ Host screen"]
+    P -.->|"Socket.IO fallback"| S["⚙️ Node server"]
     S -.-> H
-    H --> E[🕹️ EmulatorJS<br/>virtual gamepads]
+    H --> E["🕹️ EmulatorJS<br/>virtual gamepads"]
 ```
 
 1. The host creates a room and gets a room code with a QR code.
