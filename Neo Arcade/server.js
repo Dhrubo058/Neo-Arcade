@@ -22,8 +22,8 @@ const io = new Server(httpServer, {
 });
 const rooms = new Map();
 // ── Admin auth (no DB — simple credentials) ──────────────────────────────────
-const ADMIN_USER = process.env.ADMIN_USER || 'Dhrubo';
-const ADMIN_PASS = process.env.ADMIN_PASS || '230095*#';
+const ADMIN_USER = process.env.ADMIN_USER;
+const ADMIN_PASS = process.env.ADMIN_PASS;
 const adminSessions = new Set();
 const makeToken = () => crypto.randomBytes(32).toString('hex');
 const loginAttempts = new Map();
@@ -75,7 +75,7 @@ server.post('/api/admin/login', (req, res) => {
     if (!rateLimit(ip))
         return res.status(429).json({ error: 'Too many attempts' });
     const { username, password } = req.body;
-    if (username === ADMIN_USER && password === ADMIN_PASS) {
+   if (ADMIN_USER && ADMIN_PASS && username === ADMIN_USER && password === ADMIN_PASS) {
         const t = makeToken();
         adminSessions.add(t);
         return res.json({ token: t });
