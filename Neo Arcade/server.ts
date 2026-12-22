@@ -31,8 +31,8 @@ interface Room   { host: string; players: Player[]; game: any; }
 const rooms = new Map<string, Room>();
 
 // ── Admin auth (no DB — simple credentials) ──────────────────────────────────
-const ADMIN_USER    = process.env.ADMIN_USER || 'Dhrubo';
-const ADMIN_PASS    = process.env.ADMIN_PASS || '230095*#';
+const ADMIN_USER = process.env.ADMIN_USER;
+const ADMIN_PASS = process.env.ADMIN_PASS;
 const adminSessions = new Set<string>();
 const makeToken     = () => crypto.randomBytes(32).toString('hex');
 
@@ -83,7 +83,7 @@ server.post('/api/admin/login', (req, res) => {
   const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0] || req.socket.remoteAddress || '';
   if (!rateLimit(ip)) return res.status(429).json({ error: 'Too many attempts' });
   const { username, password } = req.body;
-  if (username === ADMIN_USER && password === ADMIN_PASS) {
+ if (ADMIN_USER && ADMIN_PASS && username === ADMIN_USER && password === ADMIN_PASS) {
     const t = makeToken(); adminSessions.add(t); return res.json({ token: t });
   }
   res.status(401).json({ error: 'Invalid credentials' });
